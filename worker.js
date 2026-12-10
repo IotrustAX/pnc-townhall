@@ -3,6 +3,12 @@ const REPO = 'pnc-townhall';
 const BRANCH = 'main';
 const API = 'https://api.github.com';
 
+// 큐시트 실시간 동기화 — 발표자 화면(hub.html)이 지금 몇 번째 순서인지 저장/조회하는 곳.
+// 저장소는 비서봇(총무 Apps Script, 타운홀 자동화를 이미 담당 중)의 CacheService를 재활용한다.
+// 이 URL 자체는 비밀이 아니고(ANYONE 배포), TOWNHALL_CUE_SECRET(Worker 비밀값)으로만 보호된다.
+const TOWNHALL_CUE_WEBAPP =
+  'https://script.google.com/macros/s/AKfycbyXO4EyeZokFs7gQ5YdWP8qgTnGSeJliWCfxHKahqvG9Nty6v-neBO5lSiNw6uKYLCBKQ/exec';
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -20,9 +26,53 @@ export default {
         return jsonResponse({ error: String((err && err.message) || err) }, 500);
       }
     }
+    if (url.pathname === '/api/cue-set' && request.method === 'POST') {
+      try {
+        return await handleCueSet(request, env);
+      } catch (err) {
+        return jsonResponse({ error: String((err && err.message) || err) }, 500);
+      }
+    }
+    if (url.pathname === '/api/cue-state' && request.method === 'GET') {
+      try {
+        return await handleCueState(env);
+      } catch (err) {
+        return jsonResponse({ error: String((err && err.message) || err) }, 500);
+      }
+    }
     return env.ASSETS.fetch(request);
   },
 };
+
+// 발표자 화면(hub.html)이 연사를 넘길 때마다 호출 — 실패해도 발표 자체엔 영향 없게 조용히 무시한다.
+async function handleCueSet(request, env) {
+  if (!env.TOWNHALL_CUE_SECRET) return jsonResponse({ ok: false, error: 'not configured' }, 500);
+  let body;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return jsonResponse({ ok: false, error: 'invalid body' }, 400);
+  }
+  const idx = parseInt(body.idx, 10);
+  if (isNaN(idx) || idx < 0) return jsonResponse({ ok: false, error: 'invalid idx' }, 400);
+
+  const u = TOWNHALL_CUE_WEBAPP +
+    '?action=townhallCue&op=set&idx=' + idx +
+    '&secret=' + encodeURIComponent(env.TOWNHALL_CUE_SECRET);
+  const res = await fetch(u);
+  const data = await res.json().catch(() => ({ ok: false, error: 'bad upstream response' }));
+  return jsonResponse(data, res.ok ? 200 : 502);
+}
+
+// 큐시트 화면(cue.html)이 2~3초 간격으로 폴링해서 "지금 몇 번째 순서인지" 읽어오는 곳.
+async function handleCueState(env) {
+  if (!env.TOWNHALL_CUE_SECRET) return jsonResponse({ ok: false, error: 'not configured' }, 500);
+  const u = TOWNHALL_CUE_WEBAPP +
+    '?action=townhallCue&op=get&secret=' + encodeURIComponent(env.TOWNHALL_CUE_SECRET);
+  const res = await fetch(u);
+  const data = await res.json().catch(() => ({ ok: false, error: 'bad upstream response' }));
+  return jsonResponse(data, res.ok ? 200 : 502);
+}
 
 function jsonResponse(obj, status) {
   return new Response(JSON.stringify(obj), {
@@ -106,47 +156,76 @@ async function handleUpload(request, env) {
     return jsonResponse({ error: '월 형식이 올바르지 않습니다 (예: 2026-12)' }, 400);
   }
 
-  const speakers = [];
+  // 각 줄은 ① 발표자료가 있는 '연사'거나 ② 자료 없이 이름만 있는 '세그먼트'(오프닝/Q&A/클로징 등)다.
+  // 세그먼트는 안내 화면(SEGMENT_TEMPLATE)을 자동 생성해 끼워 넣어, hub.html 내비게이션엔 둘 다
+  // 똑같이 "순서 하나"로 들어간다 — 그래야 큐시트 실시간 동기화(idx)가 세그먼트도 놓치지 않는다.
+  const items = [];
   let i = 0;
   while (form.has('name_' + i)) {
     const name = (form.get('name_' + i) || '').toString().trim();
     const file = form.get('file_' + i);
-    if (name && file && typeof file === 'object' && 'arrayBuffer' in file) {
-      const ext = (file.name.split('.').pop() || '').toLowerCase();
-      if (ext !== 'pdf' && ext !== 'html') {
-        return jsonResponse({ error: name + ': PDF 또는 HTML 파일만 올릴 수 있습니다 (받은 파일: ' + file.name + ')' }, 400);
+    const note = (form.get('note_' + i) || '').toString().trim();
+    const durationRaw = (form.get('duration_' + i) || '').toString().trim();
+    const duration = durationRaw ? parseInt(durationRaw, 10) : null;
+    const hasFile = file && typeof file === 'object' && 'arrayBuffer' in file;
+
+    if (name) {
+      if (hasFile) {
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        if (ext !== 'pdf' && ext !== 'html') {
+          return jsonResponse({ error: name + ': PDF 또는 HTML 파일만 올릴 수 있습니다 (받은 파일: ' + file.name + ')' }, 400);
+        }
+        const safeFileName = 'speaker' + (i + 1) + '.' + ext;
+        const buf = await file.arrayBuffer();
+        items.push({ name, fileName: safeFileName, base64: toBase64(buf), note, duration, kind: 'speaker' });
+      } else {
+        const safeFileName = 'segment' + (i + 1) + '.html';
+        const segmentHtml = SEGMENT_TEMPLATE.replace(/__NAME__/g, escapeHtml(name)).replace('__NOTE__', escapeHtml(note));
+        items.push({ name, fileName: safeFileName, html: segmentHtml, note, duration, kind: 'segment' });
       }
-      const safeFileName = 'speaker' + (i + 1) + '.' + ext;
-      const buf = await file.arrayBuffer();
-      speakers.push({ name, fileName: safeFileName, base64: toBase64(buf) });
     }
     i++;
   }
 
-  if (speakers.length === 0) {
-    return jsonResponse({ error: '최소 1명의 연사와 파일이 필요합니다' }, 400);
+  if (items.length === 0) {
+    return jsonResponse({ error: '최소 1개의 순서가 필요합니다 (이름 + 자료, 또는 자료 없는 순서는 이름만)' }, 400);
   }
 
   const monthTitle = formatMonthTitle(month);
 
-  const speakersArrayJs = speakers
+  // hub.html 내비게이션용 — 세그먼트도 연사와 똑같은 모양(name+file)으로 들어간다(기존 구조 그대로).
+  const speakersArrayJs = items
     .map((s) => '    { name: "' + escapeJsString(s.name) + '", file: "speakers/' + s.fileName + '" },')
     .join('\n');
   const fullArrayJs = '    { name: "인트로", file: "speakers/intro.html" },\n' + speakersArrayJs;
   const hubHtml = HUB_TEMPLATE.replace('__SPEAKERS_ARRAY__', fullArrayJs);
 
-  const agendaItems = speakers
+  const agendaItems = items
     .map((s, idx) => '      <div class="item"><span class="num">' + (idx + 1) + '</span><span>' + escapeHtml(s.name) + '</span></div>')
     .join('\n');
   const introHtml = INTRO_TEMPLATE.replace(/__TITLE_MONTH__/g, monthTitle).replace('__AGENDA__', agendaItems);
+
+  // 큐시트(cue.html)용 — 인트로를 포함해 hub.html의 idx와 1:1로 맞춘다(안 맞으면 동기화가 엉킨다).
+  const cueAgendaJs = ['    { name: "인트로", note: "", duration: null, kind: "segment" },']
+    .concat(items.map((s) =>
+      '    { name: "' + escapeJsString(s.name) + '", note: "' + escapeJsString(s.note || '') +
+      '", duration: ' + (s.duration ? s.duration : 'null') + ', kind: "' + s.kind + '" },'
+    ))
+    .join('\n');
+  const cueHtml = CUE_TEMPLATE.replace(/__TITLE_MONTH__/g, monthTitle).replace('__AGENDA_ARRAY__', cueAgendaJs);
 
   const files = [
     { path: 'events/' + month + '/hub.html', content: hubHtml },
     { path: 'events/' + month + '/pdf-viewer.html', content: PDF_VIEWER_TEMPLATE },
     { path: 'events/' + month + '/speakers/intro.html', content: introHtml },
+    { path: 'events/' + month + '/cue.html', content: cueHtml },
   ];
-  for (const s of speakers) {
-    files.push({ path: 'events/' + month + '/speakers/' + s.fileName, base64: s.base64 });
+  for (const s of items) {
+    if (s.kind === 'segment') {
+      files.push({ path: 'events/' + month + '/speakers/' + s.fileName, content: s.html });
+    } else {
+      files.push({ path: 'events/' + month + '/speakers/' + s.fileName, base64: s.base64 });
+    }
   }
 
   const indexFile = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/contents/index.html?ref=' + BRANCH);
@@ -154,9 +233,12 @@ async function handleUpload(request, env) {
     Uint8Array.from(atob(indexFile.content.replace(/\n/g, '')), (c) => c.charCodeAt(0))
   );
   const hubPath = 'events/' + month + '/hub.html';
+  const cuePath = 'events/' + month + '/cue.html';
   let newIndexContent = indexContent;
   if (!indexContent.includes(hubPath)) {
-    const linkLine = '    <li><a href="' + hubPath + '">' + monthTitle + '</a></li>';
+    const linkLine =
+      '    <li><a class="main-link" href="' + hubPath + '">' + monthTitle + '</a>' +
+      '<a class="cue-link" href="' + cuePath + '">👀 큐시트</a></li>';
     newIndexContent = indexContent.replace('<ul>', '<ul>\n' + linkLine);
   }
   files.push({ path: 'index.html', content: newIndexContent });
@@ -166,9 +248,10 @@ async function handleUpload(request, env) {
   return jsonResponse({
     ok: true,
     month,
-    speakerCount: speakers.length,
+    speakerCount: items.length,
     commit: commitSha,
     url: 'https://pnc-townhall.recruit-9d6.workers.dev/' + hubPath,
+    cueUrl: 'https://pnc-townhall.recruit-9d6.workers.dev/' + cuePath,
   });
 }
 
@@ -356,6 +439,16 @@ __SPEAKERS_ARRAY__
     countText.textContent = (idx + 1) + ' / ' + SPEAKERS.length;
     prevBtn.disabled = idx === 0;
     nextBtn.disabled = idx === SPEAKERS.length - 1;
+
+    // 공동호스트가 보는 큐시트(cue.html)가 "지금 몇 번째 순서인지" 따라가도록 조용히 알려준다.
+    // 실패해도(네트워크 문제 등) 발표 자체엔 전혀 영향 없게 완전히 무시한다.
+    try {
+      fetch('/api/cue-set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idx: idx }),
+      }).catch(() => {});
+    } catch (e) {}
 
     // 새 자료가 뜰 때 자동으로 포커스를 줘서, 화면을 한번 클릭하지 않아도
     // 바로 방향키/클리커가 먹히게 한다 (안 그러면 포커스가 이전 버튼 등에 남아있어
@@ -638,6 +731,187 @@ const PDF_VIEWER_TEMPLATE = `<!DOCTYPE html>
   });
 
   window.addEventListener('resize', () => renderPage(pageNum));
+</script>
+</body>
+</html>
+`;
+
+// 자료 없는 순서(세그먼트: 오프닝/Q&A/클로징 등)용 안내 화면 — 인트로와 같은 느낌으로,
+// 제목(순서 이름)만 크게 보여준다. 클릭/방향키로 다음 순서로 넘어간다(인트로와 동일 동작).
+const SEGMENT_TEMPLATE = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>__NAME__</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0d0c; color: #fff;
+    font-family: "Malgun Gothic", sans-serif; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; }
+  .glow {
+    position: absolute; width: 900px; height: 900px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(47,122,122,0.35) 0%, rgba(47,122,122,0) 70%);
+  }
+  .box { position: relative; text-align: center; padding: 0 40px; }
+  h1 { font-size: 56px; margin: 0; }
+  .note { font-size: 20px; color: #aab; margin-top: 20px; }
+  .brand { position: fixed; left: 32px; bottom: 28px; font-weight: 700; letter-spacing: 2px; color: #fff; opacity: 0.85; }
+</style>
+</head>
+<body>
+  <div class="glow"></div>
+  <div class="box">
+    <h1>__NAME__</h1>
+    <p class="note">__NOTE__</p>
+  </div>
+  <div class="brand">IOTRUST</div>
+
+<script>
+  function goNext() { parent.postMessage({ hubNav: 'next' }, '*'); }
+  document.addEventListener('keydown', (e) => {
+    if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', ' ', 'Enter', 'Backspace'].includes(e.key)) {
+      e.preventDefault();
+      goNext();
+    }
+  });
+  document.addEventListener('click', goNext);
+</script>
+</body>
+</html>
+`;
+
+// 공동호스트용 큐시트 — 발표자 화면과 별도 주소(events/월/cue.html)로 열람한다.
+// 발표자는 몰라도 되는 화면이라 hub.html에는 아무 링크도 넣지 않는다(index.html에만 노출).
+const CUE_TEMPLATE = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>__TITLE_MONTH__ 큐시트</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>%F0%9F%91%80</text></svg>">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; min-height: 100%; background: #0f1115; color: #fff;
+    font-family: "Malgun Gothic", sans-serif; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 28px 20px 60px; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+  h1 { font-size: 19px; margin: 0; }
+  .status { font-size: 12px; color: #789; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #2EB67D; flex-shrink: 0; }
+  .dot.stale { background: #E8912D; }
+
+  .now-card {
+    margin: 18px 0 22px; padding: 18px 20px; border-radius: 14px;
+    background: linear-gradient(135deg, #17302e, #14161a); border: 1px solid #2F7A7A;
+  }
+  .now-label { font-size: 12px; color: #7fd1c5; font-weight: 700; letter-spacing: 1px; margin-bottom: 6px; }
+  .now-name { font-size: 25px; font-weight: 700; word-break: keep-all; }
+  .now-meta { font-size: 13px; color: #9aa; margin-top: 8px; }
+  .now-note { font-size: 14px; color: #cde; margin-top: 10px; line-height: 1.6; white-space: pre-wrap; }
+
+  ul.agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .item {
+    display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 10px;
+    background: #1b1e24; opacity: 0.55;
+  }
+  .item .n { width: 20px; flex-shrink: 0; font-size: 13px; color: #789; text-align: center; padding-top: 1px; }
+  .item .main { flex: 1; min-width: 0; }
+  .item .name { font-size: 15px; font-weight: 600; word-break: keep-all; }
+  .item .note { font-size: 12px; color: #9aa; margin-top: 3px; line-height: 1.5; white-space: pre-wrap; }
+  .item .dur { font-size: 12px; color: #789; flex-shrink: 0; padding-top: 1px; white-space: nowrap; }
+  .item.current { opacity: 1; background: #1a2b2a; border: 1px solid #2F7A7A; }
+  .item.next { opacity: 0.85; }
+  .item.done .name { text-decoration: line-through; color: #667; }
+
+  .err { margin-top: 16px; font-size: 13px; color: #ff8a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>__TITLE_MONTH__ 큐시트</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">연결 중…</span></div>
+  </div>
+
+  <div class="now-card">
+    <div class="now-label">지금 순서 — <span id="nowCount">-</span></div>
+    <div class="now-name" id="nowName">-</div>
+    <div class="now-meta" id="nowMeta"></div>
+    <div class="now-note" id="nowNote" style="display:none;"></div>
+  </div>
+
+  <ul class="agenda" id="agendaList"></ul>
+  <div class="err" id="err" style="display:none;"></div>
+</div>
+
+<script>
+  const AGENDA = [
+__AGENDA_ARRAY__
+  ];
+
+  const listEl = document.getElementById('agendaList');
+  const nowName = document.getElementById('nowName');
+  const nowMeta = document.getElementById('nowMeta');
+  const nowNote = document.getElementById('nowNote');
+  const nowCount = document.getElementById('nowCount');
+  const dot = document.getElementById('dot');
+  const statusText = document.getElementById('statusText');
+  const errEl = document.getElementById('err');
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function render(idx) {
+    nowCount.textContent = (idx + 1) + ' / ' + AGENDA.length;
+    const cur = AGENDA[idx] || {};
+    nowName.textContent = cur.name || '-';
+    nowMeta.textContent = cur.duration ? ('예상 ' + cur.duration + '분') : '';
+    nowNote.textContent = cur.note || '';
+    nowNote.style.display = cur.note ? 'block' : 'none';
+
+    listEl.innerHTML = '';
+    AGENDA.forEach((a, i) => {
+      const li = document.createElement('li');
+      li.className = 'item' + (i === idx ? ' current' : i === idx + 1 ? ' next' : i < idx ? ' done' : '');
+      li.innerHTML =
+        '<span class="n">' + (i + 1) + '</span>' +
+        '<span class="main"><span class="name">' + escapeHtml(a.name) + '</span>' +
+        (a.note ? '<div class="note">' + escapeHtml(a.note) + '</div>' : '') + '</span>' +
+        (a.duration ? '<span class="dur">' + a.duration + '분</span>' : '');
+      listEl.appendChild(li);
+    });
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch('/api/cue-state', { cache: 'no-store' });
+      const data = await res.json();
+      if (!data || data.ok === false) throw new Error((data && data.error) || '조회 실패');
+      render(Math.max(0, Math.min(data.idx || 0, AGENDA.length - 1)));
+      dot.className = 'dot';
+      statusText.textContent = '실시간 연동 중';
+      errEl.style.display = 'none';
+    } catch (e) {
+      dot.className = 'dot stale';
+      statusText.textContent = '업데이트 지연 중';
+      errEl.textContent = '⚠ 서버와 통신이 원활하지 않아요 — 마지막으로 받은 내용을 보여주고 있어요. (' + e.message + ')';
+      errEl.style.display = 'block';
+    }
+  }
+
+  let timer = null;
+  function startPolling() {
+    if (timer) return;
+    poll();
+    timer = setInterval(poll, 3000);
+  }
+  function stopPolling() {
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopPolling(); else startPolling();
+  });
+  render(0);
+  startPolling();
 </script>
 </body>
 </html>

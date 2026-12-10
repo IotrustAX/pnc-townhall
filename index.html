@@ -11,11 +11,18 @@
   h1 { font-size: 26px; margin-bottom: 8px; }
   p.sub { color: #9aa; margin-top: 0; margin-bottom: 32px; }
   ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+  li { display: flex; align-items: stretch; gap: 8px; }
   li a {
     display: block; padding: 16px 18px; border-radius: 10px;
     background: #1b1e24; color: #fff; text-decoration: none; font-size: 17px; font-weight: 600;
   }
   li a:hover { background: #262b33; }
+  li a.main-link { flex: 1; min-width: 0; }
+  li a.cue-link {
+    flex: 0 0 auto; display: flex; align-items: center; font-size: 13px;
+    background: #15211f; color: #7fd1c5; border: 1px solid #2F7A7A; white-space: nowrap;
+  }
+  li a.cue-link:hover { background: #1a2b2a; }
 </style>
 </head>
 <body>
@@ -23,7 +30,7 @@
   <h1>타운홀 발표자료</h1>
   <p class="sub">월별 발표자료 모음입니다. 해당 회차를 누르면 상영 화면으로 이동합니다.</p>
   <ul>
-    <li><a href="events/2026-11/hub.html">2026년 11월 타운홀</a></li>
+    <li><a class="main-link" href="events/2026-11/hub.html">2026년 11월 타운홀</a></li>
   </ul>
 </div>
 </body>
