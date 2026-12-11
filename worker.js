@@ -40,6 +40,13 @@ export default {
         return jsonResponse({ error: String((err && err.message) || err) }, 500);
       }
     }
+    if (url.pathname === '/api/delete-month' && request.method === 'POST') {
+      try {
+        return await handleDeleteMonth(request, env);
+      } catch (err) {
+        return jsonResponse({ error: String((err && err.message) || err) }, 500);
+      }
+    }
     return env.ASSETS.fetch(request);
   },
 };
@@ -343,6 +350,73 @@ async function commitFiles(env, files, message) {
   });
 
   return commit.sha;
+}
+
+// 회차(월) 전체를 통째로 삭제 — 그 폴더 밑 파일 전부를 트리에서 제거(sha:null)하고,
+// index.html에서 그 회차로 가는 링크 줄도 같이 지워 한 커밋으로 반영한다.
+// 깃 커밋 기록 자체에서 완전히 지우는 건 아니다(사용법.txt에 안내된 기존 운영 방식과 동일).
+async function commitDeleteMonth_(env, month, newIndexContent) {
+  const ref = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/git/ref/heads/' + BRANCH);
+  const latestCommitSha = ref.object.sha;
+  const latestCommit = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/git/commits/' + latestCommitSha);
+  const baseTreeSha = latestCommit.tree.sha;
+
+  const fullTree = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/git/trees/' + baseTreeSha + '?recursive=1');
+  const prefix = 'events/' + month + '/';
+  const toDelete = (fullTree.tree || []).filter((t) => t.type === 'blob' && t.path.indexOf(prefix) === 0);
+  if (toDelete.length === 0) return null;
+
+  const treeItems = toDelete.map((t) => ({ path: t.path, mode: t.mode, type: 'blob', sha: null }));
+
+  const indexBlob = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/git/blobs', {
+    method: 'POST',
+    body: JSON.stringify({ content: newIndexContent, encoding: 'utf-8' }),
+  });
+  treeItems.push({ path: 'index.html', mode: '100644', type: 'blob', sha: indexBlob.sha });
+
+  const tree = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/git/trees', {
+    method: 'POST',
+    body: JSON.stringify({ base_tree: baseTreeSha, tree: treeItems }),
+  });
+
+  const commit = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/git/commits', {
+    method: 'POST',
+    body: JSON.stringify({ message: formatMonthTitle(month) + ' 자료 삭제 (관리 화면)', tree: tree.sha, parents: [latestCommitSha] }),
+  });
+
+  await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/git/refs/heads/' + BRANCH, {
+    method: 'PATCH',
+    body: JSON.stringify({ sha: commit.sha }),
+  });
+
+  return { commitSha: commit.sha, deletedCount: toDelete.length };
+}
+
+async function handleDeleteMonth(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return jsonResponse({ error: 'invalid body' }, 400);
+  }
+  const month = (body.month || '').toString().trim();
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    return jsonResponse({ error: '월 형식이 올바르지 않습니다' }, 400);
+  }
+
+  const indexFile = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/contents/index.html?ref=' + BRANCH);
+  const indexContent = decodeGhContent_(indexFile.content);
+  const hubPath = 'events/' + month + '/hub.html';
+  const escPath = hubPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const lineRe = new RegExp('\\n {4}<li>(?:(?!</li>).)*?' + escPath + '(?:(?!</li>).)*?</li>', 's');
+  const newIndexContent = indexContent.replace(lineRe, '');
+
+  const result = await commitDeleteMonth_(env, month, newIndexContent);
+  if (!result) {
+    return jsonResponse({ error: month + ' 회차 자료를 찾을 수 없습니다' }, 404);
+  }
+
+  return jsonResponse({ ok: true, month, deletedFiles: result.deletedCount, commit: result.commitSha });
 }
 
 const HUB_TEMPLATE = `<!DOCTYPE html>

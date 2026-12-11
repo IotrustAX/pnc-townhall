@@ -76,6 +76,17 @@
   }
   button.ghost:hover { border-color: #2F7A7A; color: #cde; }
 
+  .danger-row { display: none; gap: 10px; margin-top: 10px; }
+  .danger-row.show { display: flex; }
+  button.minor {
+    flex: 1; background: transparent; border: 1px solid #2a2e37; color: #9aa; border-radius: 8px;
+    padding: 9px 12px; font-size: 13px; cursor: pointer;
+  }
+  button.minor:hover { border-color: #566; color: #cde; }
+  button.minor.danger { color: #ff8a8a; border-color: #5a2020; }
+  button.minor.danger:hover { background: #2a1414; border-color: #ff8a8a; }
+  button.minor:disabled { opacity: 0.5; cursor: default; }
+
   button.submit {
     width: 100%; margin-top: 24px; background: #2F7A7A; color: #fff; border: 0;
     border-radius: 10px; padding: 14px; font-size: 16px; font-weight: 700; cursor: pointer;
@@ -107,6 +118,10 @@
     <label for="month">회차 (연·월)</label>
     <input type="month" id="month" required>
     <div id="monthWarning"></div>
+    <div class="danger-row" id="dangerRow">
+      <button type="button" class="minor" id="resetBtn">↺ 입력 초기화 (다시 불러오기)</button>
+      <button type="button" class="minor danger" id="deleteBtn">🗑 이 회차 전체 삭제</button>
+    </div>
   </div>
 
   <label>연사 목록 (발표 순서대로)</label>
@@ -126,6 +141,9 @@
   const statusEl = document.getElementById('status');
   const monthInput = document.getElementById('month');
   const monthWarning = document.getElementById('monthWarning');
+  const dangerRow = document.getElementById('dangerRow');
+  const resetBtn = document.getElementById('resetBtn');
+  const deleteBtn = document.getElementById('deleteBtn');
 
   // 작성일 기준 이번 달을 기본값으로 채워둔다.
   const today = new Date();
@@ -142,6 +160,7 @@
     monthCheckExists = false;
     existingItemCount = 0;
     monthWarning.classList.remove('show');
+    dangerRow.classList.remove('show');
     speakerList.innerHTML = '';
     if (!month) { addSpeakerRow(); addSpeakerRow(); return; }
     try {
@@ -154,6 +173,7 @@
         data.items.forEach((it) => addSpeakerRow(it));
         monthWarning.textContent = 'ℹ️ ' + month + '에는 이미 등록된 자료가 있어서 아래에 불러왔어요. 필요한 부분만 고치고 저장하면 그대로 반영돼요.';
         monthWarning.classList.add('show');
+        dangerRow.classList.add('show');
       } else {
         addSpeakerRow();
         addSpeakerRow();
@@ -298,6 +318,50 @@
     statusEl.textContent = text;
     statusEl.className = cls || '';
   }
+
+  // 입력 초기화 — 서버에 저장된 내용을 다시 불러와서, 지금까지 고친 내용을 버린다(저장 전까지는
+  // 서버에 아무 영향 없는 동작이라 가볍게 확인만 받는다).
+  resetBtn.addEventListener('click', () => {
+    const ok = confirm('지금까지 입력·수정한 내용을 버리고, 저장된 내용을 다시 불러올까요?');
+    if (!ok) return;
+    checkMonth();
+    setStatus('', '');
+  });
+
+  // 회차 전체 삭제 — 되돌릴 수 없는 동작이라 문구를 자세히 보여주고 한 번 확인받는다.
+  deleteBtn.addEventListener('click', async () => {
+    const month = monthInput.value;
+    if (!month) return;
+    const ok = confirm(
+      month + ' 회차를 사이트에서 완전히 삭제합니다.\n' +
+      '발표자료·큐시트가 전부 사라지고, 목록 화면에서도 없어져요. 되돌리려면 자료를 처음부터 다시 올려야 해요.\n\n' +
+      '정말 삭제할까요?'
+    );
+    if (!ok) return;
+
+    deleteBtn.disabled = true;
+    resetBtn.disabled = true;
+    setStatus('삭제하는 중입니다…', '');
+    try {
+      const res = await fetch('/api/delete-month', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setStatus('오류: ' + (data.error || res.statusText), 'error');
+      } else {
+        setStatus(month + ' 회차를 삭제했어요. 1~2분 뒤 사이트에도 반영돼요.', 'ok');
+        checkMonth();
+      }
+    } catch (e) {
+      setStatus('삭제 중 오류가 발생했습니다: ' + e.message, 'error');
+    } finally {
+      deleteBtn.disabled = false;
+      resetBtn.disabled = false;
+    }
+  });
 
   submitBtn.addEventListener('click', async () => {
     const month = monthInput.value; // "2026-12" from <input type="month">
