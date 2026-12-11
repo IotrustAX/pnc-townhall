@@ -162,7 +162,7 @@
     monthWarning.classList.remove('show');
     dangerRow.classList.remove('show');
     speakerList.innerHTML = '';
-    if (!month) { addSpeakerRow(); addSpeakerRow(); return; }
+    if (!month) { addBlankRows(); return; }
     try {
       const res = await fetch('/api/check-month?month=' + encodeURIComponent(month));
       const data = await res.json();
@@ -175,13 +175,11 @@
         monthWarning.classList.add('show');
         dangerRow.classList.add('show');
       } else {
-        addSpeakerRow();
-        addSpeakerRow();
+        addBlankRows();
       }
     } catch (e) {
       // 확인 실패 시에는 경고 없이 빈 폼으로 — 저장 자체를 막지는 않음
-      addSpeakerRow();
-      addSpeakerRow();
+      addBlankRows();
     }
   }
   monthInput.addEventListener('change', checkMonth);
@@ -299,6 +297,13 @@
     updateFileLabel();
 
     speakerList.appendChild(row);
+  }
+
+  // 새 회차를 만들 때 기본으로 띄우는 빈 줄 수 — 보통 3명이 발표해서 3개로(더 필요하면 "+ 연사 추가").
+  function addBlankRows() {
+    addSpeakerRow();
+    addSpeakerRow();
+    addSpeakerRow();
   }
 
   function renumber() {
