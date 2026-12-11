@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>2026년 12월 타운홀 큐시트</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>%F0%9F%91%80</text></svg>">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; min-height: 100%; background: #0f1115; color: #fff;
+    font-family: "Malgun Gothic", sans-serif; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 28px 20px 60px; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+  h1 { font-size: 19px; margin: 0; }
+  .status { font-size: 12px; color: #789; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #2EB67D; flex-shrink: 0; }
+  .dot.stale { background: #E8912D; }
+
+  .now-card {
+    margin: 18px 0 22px; padding: 18px 20px; border-radius: 14px;
+    background: linear-gradient(135deg, #17302e, #14161a); border: 1px solid #2F7A7A;
+  }
+  .now-label { font-size: 12px; color: #7fd1c5; font-weight: 700; letter-spacing: 1px; margin-bottom: 6px; }
+  .now-name { font-size: 25px; font-weight: 700; word-break: keep-all; }
+  .now-meta { font-size: 13px; color: #9aa; margin-top: 8px; }
+  .now-note { font-size: 14px; color: #cde; margin-top: 10px; line-height: 1.6; white-space: pre-wrap; }
+
+  ul.agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .item {
+    display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 10px;
+    background: #1b1e24; opacity: 0.55;
+  }
+  .item .n { width: 20px; flex-shrink: 0; font-size: 13px; color: #789; text-align: center; padding-top: 1px; }
+  .item .main { flex: 1; min-width: 0; }
+  .item .name { font-size: 15px; font-weight: 600; word-break: keep-all; }
+  .item .note { font-size: 12px; color: #9aa; margin-top: 3px; line-height: 1.5; white-space: pre-wrap; }
+  .item .dur { font-size: 12px; color: #789; flex-shrink: 0; padding-top: 1px; white-space: nowrap; }
+  .item.current { opacity: 1; background: #1a2b2a; border: 1px solid #2F7A7A; }
+  .item.next { opacity: 0.85; }
+  .item.done .name { text-decoration: line-through; color: #667; }
+
+  .err { margin-top: 16px; font-size: 13px; color: #ff8a8a; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>2026년 12월 타운홀 큐시트</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">연결 중…</span></div>
+  </div>
+
+  <div class="now-card">
+    <div class="now-label">지금 순서 — <span id="nowCount">-</span></div>
+    <div class="now-name" id="nowName">-</div>
+    <div class="now-meta" id="nowMeta"></div>
+    <div class="now-note" id="nowNote" style="display:none;"></div>
+  </div>
+
+  <ul class="agenda" id="agendaList"></ul>
+  <div class="err" id="err" style="display:none;"></div>
+</div>
+
+<script>
+  const AGENDA = [
+    { name: "인트로", note: "", duration: null, kind: "segment" },
+    { name: "김완규", note: "", duration: null, kind: "speaker" },
+    { name: "유민호", note: "", duration: null, kind: "speaker" },
+    { name: "백상수", note: "", duration: null, kind: "segment" },
+  ];
+
+  const listEl = document.getElementById('agendaList');
+  const nowName = document.getElementById('nowName');
+  const nowMeta = document.getElementById('nowMeta');
+  const nowNote = document.getElementById('nowNote');
+  const nowCount = document.getElementById('nowCount');
+  const dot = document.getElementById('dot');
+  const statusText = document.getElementById('statusText');
+  const errEl = document.getElementById('err');
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function render(idx) {
+    nowCount.textContent = (idx + 1) + ' / ' + AGENDA.length;
+    const cur = AGENDA[idx] || {};
+    nowName.textContent = cur.name || '-';
+    nowMeta.textContent = cur.duration ? ('예상 ' + cur.duration + '분') : '';
+    nowNote.textContent = cur.note || '';
+    nowNote.style.display = cur.note ? 'block' : 'none';
+
+    listEl.innerHTML = '';
+    AGENDA.forEach((a, i) => {
+      const li = document.createElement('li');
+      li.className = 'item' + (i === idx ? ' current' : i === idx + 1 ? ' next' : i < idx ? ' done' : '');
+      li.innerHTML =
+        '<span class="n">' + (i + 1) + '</span>' +
+        '<span class="main"><span class="name">' + escapeHtml(a.name) + '</span>' +
+        (a.note ? '<div class="note">' + escapeHtml(a.note) + '</div>' : '') + '</span>' +
+        (a.duration ? '<span class="dur">' + a.duration + '분</span>' : '');
+      listEl.appendChild(li);
+    });
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch('/api/cue-state', { cache: 'no-store' });
+      const data = await res.json();
+      if (!data || data.ok === false) throw new Error((data && data.error) || '조회 실패');
+      render(Math.max(0, Math.min(data.idx || 0, AGENDA.length - 1)));
+      dot.className = 'dot';
+      statusText.textContent = '실시간 연동 중';
+      errEl.style.display = 'none';
+    } catch (e) {
+      dot.className = 'dot stale';
+      statusText.textContent = '업데이트 지연 중';
+      errEl.textContent = '⚠ 서버와 통신이 원활하지 않아요 — 마지막으로 받은 내용을 보여주고 있어요. (' + e.message + ')';
+      errEl.style.display = 'block';
+    }
+  }
+
+  let timer = null;
+  function startPolling() {
+    if (timer) return;
+    poll();
+    timer = setInterval(poll, 3000);
+  }
+  function stopPolling() {
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopPolling(); else startPolling();
+  });
+  render(0);
+  startPolling();
+</script>
+</body>
+</html>
