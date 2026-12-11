@@ -5,41 +5,53 @@
 <title>타운홀미팅 발표자료</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>%F0%9F%8F%9B%EF%B8%8F</text></svg>">
 <style>
-  html, body { margin: 0; min-height: 100%; background: #0f1115; color: #fff;
-    font-family: "Malgun Gothic", sans-serif; }
-  .wrap { max-width: 480px; margin: 0 auto; padding: 60px 24px; }
+  html, body { margin: 0; min-height: 100%; background: #0a0d0c; color: #fff;
+    font-family: "Malgun Gothic", sans-serif; overflow-x: hidden; }
+  .glow {
+    position: fixed; top: -220px; left: 50%; transform: translateX(-50%);
+    width: 900px; height: 900px; border-radius: 50%; pointer-events: none; z-index: 0;
+    background: radial-gradient(circle, rgba(47,122,122,0.32) 0%, rgba(47,122,122,0) 70%);
+  }
+  .wrap { position: relative; z-index: 1; max-width: 480px; margin: 0 auto; padding: 72px 24px 60px; }
   .topbar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  h1 { font-size: 26px; margin-bottom: 8px; }
+  .eyebrow { color: #7fd1c5; letter-spacing: 4px; font-size: 13px; font-weight: 700; margin-bottom: 14px; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
   .admin-link {
     flex-shrink: 0; font-size: 13px; color: #789; text-decoration: none; white-space: nowrap;
   }
   .admin-link:hover { color: #aab; }
-  p.sub { color: #9aa; margin-top: 0; margin-bottom: 32px; }
+  p.sub { color: #9aa; margin-top: 0; margin-bottom: 36px; }
   ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
   li { display: flex; align-items: stretch; gap: 8px; }
   li a {
     display: block; padding: 16px 18px; border-radius: 10px;
-    background: #1b1e24; color: #fff; text-decoration: none; font-size: 17px; font-weight: 600;
+    background: #15181c; color: #fff; text-decoration: none; font-size: 17px; font-weight: 600;
+    transition: background 0.15s, border-color 0.15s, transform 0.15s;
   }
-  li a:hover { background: #262b33; }
+  li a:hover { background: #1d2127; }
   li a.main-link {
     flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between;
     gap: 10px; border: 1px solid #2a2e37;
   }
   li a.main-link::after { content: '발표화면 ›'; flex-shrink: 0; font-size: 13px; font-weight: 600; color: #566; }
-  li a.main-link:hover { border-color: #2F7A7A; }
+  li a.main-link:hover { border-color: #2F7A7A; transform: translateY(-1px); }
   li a.main-link:hover::after { color: #7fd1c5; }
   li a.cue-link {
     flex: 0 0 auto; display: flex; align-items: center; font-size: 13px;
     background: #15211f; color: #7fd1c5; border: 1px solid #2F7A7A; white-space: nowrap;
   }
-  li a.cue-link:hover { background: #1a2b2a; }
+  li a.cue-link:hover { background: #1a2b2a; transform: translateY(-1px); }
+  .brand { position: fixed; left: 32px; bottom: 28px; font-weight: 700; letter-spacing: 2px; color: #fff; opacity: 0.6; z-index: 1; }
 </style>
 </head>
 <body>
+<div class="glow"></div>
 <div class="wrap">
   <div class="topbar">
-    <h1>타운홀 발표자료</h1>
+    <div>
+      <div class="eyebrow">TOWN HALL MEETING</div>
+      <h1>타운홀 발표자료</h1>
+    </div>
     <a class="admin-link" href="admin.html">⚙ 관리</a>
   </div>
   <p class="sub">해당 회차를 누르면 발표화면으로 이동합니다.</p>
@@ -47,5 +59,6 @@
     <li><a class="main-link" href="events/2026-12/hub.html" target="_blank" rel="noopener">2026년 12월 타운홀</a><a class="cue-link" href="events/2026-12/cue.html" target="_blank" rel="noopener">👀 큐시트</a></li>
   </ul>
 </div>
+<div class="brand">IOTRUST</div>
 </body>
 </html>
