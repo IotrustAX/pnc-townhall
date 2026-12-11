@@ -10,6 +10,12 @@
   .wrap { max-width: 560px; margin: 0 auto; padding: 48px 24px 80px; }
   h1 { font-size: 24px; margin: 0 0 6px; }
   p.sub { color: #9aa; margin-top: 0; margin-bottom: 32px; font-size: 14px; line-height: 1.6; }
+  ul.sub {
+    color: #9aa; margin: 0 0 32px; padding-left: 18px; font-size: 14px; line-height: 1.7;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  ul.sub li::marker { color: #566; }
+  ul.sub b { color: #cde; font-weight: 600; }
   label { display: block; font-size: 13px; color: #aab; margin-bottom: 6px; }
   input[type="text"], input[type="month"], input[type="number"] {
     width: 100%; box-sizing: border-box; background: #1b1e24; border: 1px solid #2a2e37; color: #fff;
@@ -111,13 +117,13 @@
     <h1>타운홀 발표자료 관리</h1>
     <a class="back" href="index.html">📋 목록</a>
   </div>
-  <p class="sub">
-    새 회차를 등록합니다. 이미 등록된 달을 고르면 기존 내용을 그대로 불러와서, 필요한 부분만 고치고
-    저장하면 돼요(파일을 새로 안 올린 줄은 기존 파일이 그대로 유지됩니다). 저장하면 1~2분 안에 사이트에 자동 반영됩니다.<br>
-    PDF·HTML 파일만 올릴 수 있어요. PPT 파일은 먼저 PDF로 내보낸 뒤 올려주세요.<br>
-    발표자료가 없는 순서(오프닝·질의응답·클로징 등)는 "자료 없음(세그먼트)"을 체크하면 안내 화면이 자동으로 만들어져요.
-    메모·예상 소요시간은 공동호스트가 보는 큐시트 화면에만 쓰이고, 발표자 화면엔 보이지 않아요.
-  </p>
+  <ul class="sub">
+    <li><b>등록/수정</b> — 새 달은 등록, 이미 있는 달은 선택 시 자동으로 불러와 수정 모드(파일 안 바꾼 줄은 기존 파일 유지)</li>
+    <li><b>반영</b> — 저장 후 1~2분 안에 사이트 자동 반영</li>
+    <li><b>파일 형식</b> — PDF·HTML만 가능 (PPT는 PDF로 내보낸 뒤 업로드)</li>
+    <li><b>자료 없는 순서</b> — 오프닝·질의응답·클로징 등은 "자료 없음(세그먼트)" 체크 시 안내 화면 자동 생성</li>
+    <li><b>메모·예상 소요시간</b> — 공동호스트의 큐시트 화면 전용, 발표자 화면엔 비노출</li>
+  </ul>
 
   <div class="field">
     <label for="month">회차 (연·월)</label>
