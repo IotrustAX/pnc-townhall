@@ -758,13 +758,14 @@ __AGENDA__
 
 <script>
   function goNext() { parent.postMessage({ hubNav: 'next' }, '*'); }
+  function goPrev() { parent.postMessage({ hubNav: 'prev' }, '*'); }
   document.addEventListener('keydown', (e) => {
-    if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', ' ', 'Enter', 'Backspace'].includes(e.key)) {
-      e.preventDefault();
-      goNext();
-    }
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); goNext(); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); goPrev(); }
   });
-  document.addEventListener('click', goNext);
+  document.addEventListener('click', (e) => {
+    (e.clientX < window.innerWidth * 0.2 ? goPrev : goNext)();
+  });
 </script>
 </body>
 </html>
@@ -900,13 +901,14 @@ const SEGMENT_TEMPLATE = `<!DOCTYPE html>
 
 <script>
   function goNext() { parent.postMessage({ hubNav: 'next' }, '*'); }
+  function goPrev() { parent.postMessage({ hubNav: 'prev' }, '*'); }
   document.addEventListener('keydown', (e) => {
-    if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', ' ', 'Enter', 'Backspace'].includes(e.key)) {
-      e.preventDefault();
-      goNext();
-    }
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); goNext(); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); goPrev(); }
   });
-  document.addEventListener('click', goNext);
+  document.addEventListener('click', (e) => {
+    (e.clientX < window.innerWidth * 0.2 ? goPrev : goNext)();
+  });
 </script>
 </body>
 </html>
