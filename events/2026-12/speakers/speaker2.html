@@ -828,7 +828,10 @@ function drawBoard(){const k=K*cam.s;let g=160*k;let lvl=0;while(g<54&&lvl<8){g*
   v.setProperty('--ga',(.035+.05*a).toFixed(3));v.setProperty('--gb',(.07+.05*(1-a)).toFixed(3))}
 function apply(){const k=K*cam.s;world.style.transform=`matrix(${k},0,0,${k},${VW/2-k*cam.x},${VH/2-k*cam.y})`;
   const hw=VW/2/k+1100,hh=VH/2/k+700;SCENES.forEach(sc=>{if(!sc.el)return;const vis=Math.abs(sc.x-cam.x)<hw&&Math.abs(sc.y-cam.y)<hh;if(vis!==sc._vis){sc.el.classList.toggle('cull',!vis);sc._vis=vis}});
-  view.classList.toggle('far',cam.s<.14);drawBoard();drawTrace()}
+  view.classList.toggle('far',cam.s<.14);
+  // 카메라가 움직이는 동안(fl 활성)에는 SVG 궤적선/보드 재계산을 쉬고, 멈췄을 때 한 번만 그린다 —
+  // 이 두 함수가 매 프레임 SVG 속성을 다시 계산해서, 저사양 PC에서 이동 중 버벅임의 주원인이었다.
+  if(!fl){drawBoard();drawTrace()}}
 
 /* ---------- navigation ---------- */
 let cur=-1,t0=null,remote=false,reading=false,light=false;
