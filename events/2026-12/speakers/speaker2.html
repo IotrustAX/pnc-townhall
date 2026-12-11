@@ -940,7 +940,8 @@ function start(){
   buildFrames();chromeInit();tocInit();readInit();fit();
   const fonts=document.fonts?Promise.all(['400 40px NS','700 40px NS','800 40px NS','800 40px MR','400 40px MR'].map(f=>document.fonts.load(f))):Promise.resolve();
   Promise.race([fonts,new Promise(r=>setTimeout(r,3000))]).then(()=>{
-    const hi=BEATS.findIndex(b=>'#'+b.id===location.hash);go(hi>=0?hi:0,{instant:true});requestAnimationFrame(loop);
+    const startLast=new URLSearchParams(location.search).get('start')==='last';
+    const hi=startLast?BEATS.length-1:BEATS.findIndex(b=>'#'+b.id===location.hash);go(hi>=0?hi:0,{instant:true});requestAnimationFrame(loop);
     setTimeout(()=>$('#hint').classList.add('gone'),6000);
     if(innerWidth<700)setRead(true);
   });

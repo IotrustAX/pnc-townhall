@@ -994,8 +994,8 @@ addEventListener('keydown',e=>{
 addEventListener('click',e=>{if(e.target.closest('#notes'))return;e.clientX<innerWidth*.2?prev():next()});
 function fit(){const k=Math.min(innerWidth/1920,innerHeight/1080);document.getElementById('stage').style.transform=`scale(${k}) translate(-50%,-50%)`}
 addEventListener('resize',fit);fit();
-const m=location.hash.match(/#(\d+)(?:\.(\d+))?/);
-if(m){cur=Math.min(slides.length-1,Math.max(0,m[1]-1));step=Math.min(maxStep(slides[cur]),+(m[2]||0))}
+if(new URLSearchParams(location.search).get('start')==='last'){cur=slides.length-1;step=maxStep(slides[cur])}
+else{const m=location.hash.match(/#(\d+)(?:\.(\d+))?/);if(m){cur=Math.min(slides.length-1,Math.max(0,m[1]-1));step=Math.min(maxStep(slides[cur]),+(m[2]||0))}}
 show();
 
 </script>

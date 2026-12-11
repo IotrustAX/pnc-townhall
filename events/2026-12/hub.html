@@ -132,7 +132,7 @@
       if (enterFromEnd) url += '&start=last';
       return url;
     }
-    return file;
+    return enterFromEnd ? file + '?start=last' : file;
   }
 
   function render(enterFromEnd) {

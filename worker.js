@@ -467,8 +467,10 @@ __SPEAKERS_ARRAY__
     try { focusDeepest(frame.contentWindow); } catch (e) {}
   }
 
-  // enterFromEnd: 이전 연사에서 "뒤로" 넘어온 경우, PDF는 마지막 페이지부터 보여준다.
-  // (커스텀 HTML 자료는 내부 구조를 몰라 안전하게 강제할 수 없어 대상에서 뺌 — 처음부터 보임)
+  // enterFromEnd: 이전 연사에서 "뒤로" 넘어온 경우, 마지막 페이지/슬라이드부터 보여준다.
+  // PDF는 ?start=last 를 뷰어가 직접 처리하고, 커스텀 HTML 자료는 총 슬라이드 수를 hub.html이
+  // 모르므로(각자 형식이 달라서) 같은 신호(?start=last)만 넘겨주고, 마지막으로 가는 건 그 자료
+  // 자신의 스크립트가 처리한다(자료 쪽에 그 처리가 없으면 기존처럼 처음부터 보임).
   function resolveSrc(file, enterFromEnd) {
     const ext = file.split('.').pop().toLowerCase();
     if (ext === 'pdf') {
@@ -476,7 +478,7 @@ __SPEAKERS_ARRAY__
       if (enterFromEnd) url += '&start=last';
       return url;
     }
-    return file;
+    return enterFromEnd ? file + '?start=last' : file;
   }
 
   function render(enterFromEnd) {
