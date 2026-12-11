@@ -301,7 +301,7 @@ async function handleUpload(request, env) {
   let newIndexContent = indexContent;
   if (!indexContent.includes(hubPath)) {
     const linkLine =
-      '    <li><a class="main-link" href="' + hubPath + '">' + monthTitle + '</a>' +
+      '    <li><a class="main-link" href="' + hubPath + '" target="_blank" rel="noopener">' + monthTitle + '</a>' +
       '<a class="cue-link" href="' + cuePath + '">👀 큐시트</a></li>';
     newIndexContent = indexContent.replace('<ul>', '<ul>\n' + linkLine);
   }
