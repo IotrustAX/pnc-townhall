@@ -127,26 +127,79 @@ async function ghJson(env, path, opts) {
   return res.json();
 }
 
+function decodeGhContent_(base64Content) {
+  return new TextDecoder().decode(
+    Uint8Array.from(atob(base64Content.replace(/\n/g, '')), (c) => c.charCodeAt(0))
+  );
+}
+
+function unescapeJsString_(s) {
+  return s.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+}
+
+// hub.html의 SPEAKERS 배열에서 { name, fileName } 목록을 순서대로 뽑아낸다(인트로 포함).
+function parseSpeakersFromHub_(hubHtml) {
+  const re = /\{\s*name:\s*"((?:[^"\\]|\\.)*)",\s*file:\s*"speakers\/([^"]+)"\s*\}/g;
+  const out = [];
+  let m;
+  while ((m = re.exec(hubHtml))) {
+    out.push({ name: unescapeJsString_(m[1]), fileName: m[2] });
+  }
+  return out;
+}
+
+// cue.html의 AGENDA 배열에서 { name, note, duration, kind } 목록을 순서대로 뽑아낸다(인트로 포함).
+// 구버전(26-11 이전) 회차는 cue.html 자체가 없을 수 있어, 그런 경우 호출 쪽에서 빈 배열로 처리한다.
+function parseAgendaFromCue_(cueHtml) {
+  const re = /\{\s*name:\s*"((?:[^"\\]|\\.)*)",\s*note:\s*"((?:[^"\\]|\\.)*)",\s*duration:\s*(null|\d+),\s*kind:\s*"(speaker|segment)"\s*\}/g;
+  const out = [];
+  let m;
+  while ((m = re.exec(cueHtml))) {
+    out.push({
+      name: unescapeJsString_(m[1]),
+      note: unescapeJsString_(m[2]),
+      duration: m[3] === 'null' ? null : parseInt(m[3], 10),
+      kind: m[4],
+    });
+  }
+  return out;
+}
+
 async function handleCheckMonth(url, env) {
   const month = (url.searchParams.get('month') || '').trim();
   if (!/^\d{4}-\d{2}$/.test(month)) {
     return jsonResponse({ error: '월 형식이 올바르지 않습니다' }, 400);
   }
-  const res = await gh(env, '/repos/' + OWNER + '/' + REPO + '/contents/events/' + month + '/hub.html');
-  if (res.status === 404) {
+  const hubRes = await gh(env, '/repos/' + OWNER + '/' + REPO + '/contents/events/' + month + '/hub.html');
+  if (hubRes.status === 404) {
     return jsonResponse({ exists: false });
   }
-  if (!res.ok) {
-    throw new Error('GitHub 조회 실패 (' + res.status + ')');
+  if (!hubRes.ok) {
+    throw new Error('GitHub 조회 실패 (' + hubRes.status + ')');
   }
-  const data = await res.json();
-  const hubHtml = new TextDecoder().decode(
-    Uint8Array.from(atob(data.content.replace(/\n/g, '')), (c) => c.charCodeAt(0))
-  );
-  const names = Array.from(hubHtml.matchAll(/name:\s*"([^"]*)"/g))
-    .map((m) => m[1])
-    .filter((n) => n !== '인트로');
-  return jsonResponse({ exists: true, speakers: names });
+  const hubData = await hubRes.json();
+  const speakersFull = parseSpeakersFromHub_(decodeGhContent_(hubData.content));
+
+  // cue.html이 없는(이 기능 이전) 회차도 있으니, 없으면 메모·소요시간·구분 없이 조회만 된다.
+  let agendaFull = [];
+  const cueRes = await gh(env, '/repos/' + OWNER + '/' + REPO + '/contents/events/' + month + '/cue.html');
+  if (cueRes.ok) {
+    const cueData = await cueRes.json();
+    agendaFull = parseAgendaFromCue_(decodeGhContent_(cueData.content));
+  }
+
+  // 인트로(0번)는 관리 화면에서 편집 대상이 아니라 제외하고, 나머지를 1:1 인덱스로 짝짓는다.
+  const items = speakersFull.slice(1).map((s, i) => {
+    const a = agendaFull[i + 1] || {};
+    return {
+      name: s.name,
+      fileName: s.fileName,
+      note: a.note || '',
+      duration: typeof a.duration === 'number' ? a.duration : null,
+      kind: a.kind || 'speaker',
+    };
+  });
+  return jsonResponse({ exists: true, items, speakers: items.map((it) => it.name) });
 }
 
 async function handleUpload(request, env) {
@@ -168,6 +221,9 @@ async function handleUpload(request, env) {
     const durationRaw = (form.get('duration_' + i) || '').toString().trim();
     const duration = durationRaw ? parseInt(durationRaw, 10) : null;
     const hasFile = file && typeof file === 'object' && 'arrayBuffer' in file;
+    // 기존 회차를 "수정" 중일 때, 이 줄의 파일을 안 바꿨으면 관리 화면이 기존 파일명을 같이 보내온다.
+    // 그러면 새로 안 올리고 기존 파일을 그대로 둔 채 이름만 재사용한다(덮어쓰기/재업로드 없음).
+    const keepFileName = (form.get('keepFile_' + i) || '').toString().trim();
 
     if (name) {
       if (hasFile) {
@@ -177,11 +233,13 @@ async function handleUpload(request, env) {
         }
         const safeFileName = 'speaker' + (i + 1) + '.' + ext;
         const buf = await file.arrayBuffer();
-        items.push({ name, fileName: safeFileName, base64: toBase64(buf), note, duration, kind: 'speaker' });
+        items.push({ name, fileName: safeFileName, base64: toBase64(buf), note, duration, kind: 'speaker', keep: false });
+      } else if (keepFileName) {
+        items.push({ name, fileName: keepFileName, note, duration, kind: 'speaker', keep: true });
       } else {
         const safeFileName = 'segment' + (i + 1) + '.html';
         const segmentHtml = SEGMENT_TEMPLATE.replace(/__NAME__/g, escapeHtml(name)).replace('__NOTE__', escapeHtml(note));
-        items.push({ name, fileName: safeFileName, html: segmentHtml, note, duration, kind: 'segment' });
+        items.push({ name, fileName: safeFileName, html: segmentHtml, note, duration, kind: 'segment', keep: false });
       }
     }
     i++;
@@ -221,6 +279,7 @@ async function handleUpload(request, env) {
     { path: 'events/' + month + '/cue.html', content: cueHtml },
   ];
   for (const s of items) {
+    if (s.keep) continue; // 기존 파일 그대로 유지 — 다시 올리지 않는다
     if (s.kind === 'segment') {
       files.push({ path: 'events/' + month + '/speakers/' + s.fileName, content: s.html });
     } else {
@@ -229,9 +288,7 @@ async function handleUpload(request, env) {
   }
 
   const indexFile = await ghJson(env, '/repos/' + OWNER + '/' + REPO + '/contents/index.html?ref=' + BRANCH);
-  const indexContent = new TextDecoder().decode(
-    Uint8Array.from(atob(indexFile.content.replace(/\n/g, '')), (c) => c.charCodeAt(0))
-  );
+  const indexContent = decodeGhContent_(indexFile.content);
   const hubPath = 'events/' + month + '/hub.html';
   const cuePath = 'events/' + month + '/cue.html';
   let newIndexContent = indexContent;
