@@ -100,13 +100,17 @@
   #status.ok { color: #8fe3c0; }
   #status a { color: #7fd1c5; }
 
-  .back { display: inline-block; margin-top: 28px; color: #789; font-size: 13px; text-decoration: none; }
+  .topbar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .back { flex-shrink: 0; font-size: 13px; color: #789; text-decoration: none; white-space: nowrap; }
   .back:hover { color: #aab; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>타운홀 발표자료 관리</h1>
+  <div class="topbar">
+    <h1>타운홀 발표자료 관리</h1>
+    <a class="back" href="index.html">📋 목록</a>
+  </div>
   <p class="sub">
     새 회차를 등록합니다. 이미 등록된 달을 고르면 기존 내용을 그대로 불러와서, 필요한 부분만 고치고
     저장하면 돼요(파일을 새로 안 올린 줄은 기존 파일이 그대로 유지됩니다). 저장하면 1~2분 안에 사이트에 자동 반영됩니다.<br>
@@ -131,8 +135,6 @@
 
   <button type="button" class="submit" id="submitBtn">저장</button>
   <div id="status"></div>
-
-  <a class="back" href="index.html">← 발표자료 목록으로</a>
 </div>
 
 <script>
