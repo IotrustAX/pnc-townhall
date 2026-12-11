@@ -294,6 +294,25 @@
     else showCursor();
   });
 
+  // 공동호스트가 큐시트 화면에서 "다음/이전"을 눌렀을 때 이 화면에서도 실제로 넘겨준다.
+  // 첫 조회는 실행 없이 기준값만 저장 — 안 그러면 전에 눌러둔(옛날) 명령이 새로고침할 때마다 재실행된다.
+  let lastSeenCmdTs = null;
+  async function pollRemoteCmd() {
+    try {
+      const res = await fetch('/api/cue-cmd-get', { cache: 'no-store' });
+      const data = await res.json();
+      if (!data || !data.ok) return;
+      if (lastSeenCmdTs === null) { lastSeenCmdTs = data.ts || 0; return; }
+      if (data.ts && data.ts > lastSeenCmdTs) {
+        lastSeenCmdTs = data.ts;
+        if (data.type === 'next') goNext();
+        else if (data.type === 'prev') goPrev();
+      }
+    } catch (e) {}
+  }
+  pollRemoteCmd();
+  setInterval(pollRemoteCmd, 2500);
+
   render();
 </script>
 

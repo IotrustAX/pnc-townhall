@@ -40,6 +40,20 @@ export default {
         return jsonResponse({ error: String((err && err.message) || err) }, 500);
       }
     }
+    if (url.pathname === '/api/cue-cmd-set' && request.method === 'POST') {
+      try {
+        return await handleCueCmdSet(request, env);
+      } catch (err) {
+        return jsonResponse({ error: String((err && err.message) || err) }, 500);
+      }
+    }
+    if (url.pathname === '/api/cue-cmd-get' && request.method === 'GET') {
+      try {
+        return await handleCueCmdGet(env);
+      } catch (err) {
+        return jsonResponse({ error: String((err && err.message) || err) }, 500);
+      }
+    }
     if (url.pathname === '/api/delete-month' && request.method === 'POST') {
       try {
         return await handleDeleteMonth(request, env);
@@ -76,6 +90,35 @@ async function handleCueState(env) {
   if (!env.TOWNHALL_CUE_SECRET) return jsonResponse({ ok: false, error: 'not configured' }, 500);
   const u = TOWNHALL_CUE_WEBAPP +
     '?action=townhallCue&op=get&secret=' + encodeURIComponent(env.TOWNHALL_CUE_SECRET);
+  const res = await fetch(u);
+  const data = await res.json().catch(() => ({ ok: false, error: 'bad upstream response' }));
+  return jsonResponse(data, res.ok ? 200 : 502);
+}
+
+// 공동호스트가 큐시트 화면에서 "다음/이전" 버튼을 눌렀을 때 호출 — 발표자 화면이 뒤이어
+// cue-cmd-get으로 이 명령을 읽어가 실제로 넘긴다(아래 handleCueCmdGet).
+async function handleCueCmdSet(request, env) {
+  if (!env.TOWNHALL_CUE_SECRET) return jsonResponse({ ok: false, error: 'not configured' }, 500);
+  let body;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return jsonResponse({ ok: false, error: 'invalid body' }, 400);
+  }
+  const type = body.type === 'prev' ? 'prev' : 'next';
+  const u = TOWNHALL_CUE_WEBAPP +
+    '?action=townhallCue&op=cmdSet&type=' + type +
+    '&secret=' + encodeURIComponent(env.TOWNHALL_CUE_SECRET);
+  const res = await fetch(u);
+  const data = await res.json().catch(() => ({ ok: false, error: 'bad upstream response' }));
+  return jsonResponse(data, res.ok ? 200 : 502);
+}
+
+// 발표자 화면(hub.html)이 2.5초 간격으로 폴링해서 공동호스트가 원격으로 넘긴 게 있는지 확인.
+async function handleCueCmdGet(env) {
+  if (!env.TOWNHALL_CUE_SECRET) return jsonResponse({ ok: false, error: 'not configured' }, 500);
+  const u = TOWNHALL_CUE_WEBAPP +
+    '?action=townhallCue&op=cmdGet&secret=' + encodeURIComponent(env.TOWNHALL_CUE_SECRET);
   const res = await fetch(u);
   const data = await res.json().catch(() => ({ ok: false, error: 'bad upstream response' }));
   return jsonResponse(data, res.ok ? 200 : 502);
@@ -714,6 +757,25 @@ __SPEAKERS_ARRAY__
     else showCursor();
   });
 
+  // 공동호스트가 큐시트 화면에서 "다음/이전"을 눌렀을 때 이 화면에서도 실제로 넘겨준다.
+  // 첫 조회는 실행 없이 기준값만 저장 — 안 그러면 전에 눌러둔(옛날) 명령이 새로고침할 때마다 재실행된다.
+  let lastSeenCmdTs = null;
+  async function pollRemoteCmd() {
+    try {
+      const res = await fetch('/api/cue-cmd-get', { cache: 'no-store' });
+      const data = await res.json();
+      if (!data || !data.ok) return;
+      if (lastSeenCmdTs === null) { lastSeenCmdTs = data.ts || 0; return; }
+      if (data.ts && data.ts > lastSeenCmdTs) {
+        lastSeenCmdTs = data.ts;
+        if (data.type === 'next') goNext();
+        else if (data.type === 'prev') goPrev();
+      }
+    } catch (e) {}
+  }
+  pollRemoteCmd();
+  setInterval(pollRemoteCmd, 2500);
+
   render();
 </script>
 
@@ -933,14 +995,26 @@ const CUE_TEMPLATE = `<!DOCTYPE html>
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #2EB67D; flex-shrink: 0; }
   .dot.stale { background: #E8912D; }
 
+  .elapsed { font-size: 12px; color: #789; margin: 10px 0 0; }
+  .elapsed b { color: #cde; font-weight: 700; }
+
   .now-card {
-    margin: 18px 0 22px; padding: 18px 20px; border-radius: 14px;
+    margin: 14px 0 14px; padding: 18px 20px; border-radius: 14px;
     background: linear-gradient(135deg, #17302e, #14161a); border: 1px solid #2F7A7A;
   }
   .now-label { font-size: 12px; color: #7fd1c5; font-weight: 700; letter-spacing: 1px; margin-bottom: 6px; }
   .now-name { font-size: 25px; font-weight: 700; word-break: keep-all; }
   .now-meta { font-size: 13px; color: #9aa; margin-top: 8px; }
   .now-note { font-size: 14px; color: #cde; margin-top: 10px; line-height: 1.6; white-space: pre-wrap; }
+
+  .nav-row { display: flex; gap: 10px; margin-bottom: 8px; }
+  .nav-btn {
+    flex: 1; background: #1b1e24; border: 1px solid #2a2e37; color: #cde;
+    border-radius: 10px; padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .nav-btn:hover:not(:disabled) { border-color: #2F7A7A; }
+  .nav-btn:disabled { opacity: 0.4; cursor: default; }
+  .nav-warn { font-size: 11px; color: #678; text-align: center; margin: 0 0 22px; }
 
   ul.agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .item {
@@ -965,6 +1039,7 @@ const CUE_TEMPLATE = `<!DOCTYPE html>
     <h1>__TITLE_MONTH__ 큐시트</h1>
     <div class="status"><span class="dot" id="dot"></span><span id="statusText">연결 중…</span></div>
   </div>
+  <div class="elapsed" id="elapsed"></div>
 
   <div class="now-card">
     <div class="now-label">지금 순서 — <span id="nowCount">-</span></div>
@@ -972,6 +1047,12 @@ const CUE_TEMPLATE = `<!DOCTYPE html>
     <div class="now-meta" id="nowMeta"></div>
     <div class="now-note" id="nowNote" style="display:none;"></div>
   </div>
+
+  <div class="nav-row">
+    <button class="nav-btn" id="prevBtn">◀ 이전으로</button>
+    <button class="nav-btn" id="nextBtn">다음으로 ▶</button>
+  </div>
+  <div class="nav-warn">⚠ 누르면 발표자 화면도 같이 넘어가요 — 꼭 필요할 때만 사용하세요</div>
 
   <ul class="agenda" id="agendaList"></ul>
   <div class="err" id="err" style="display:none;"></div>
@@ -990,18 +1071,28 @@ __AGENDA_ARRAY__
   const dot = document.getElementById('dot');
   const statusText = document.getElementById('statusText');
   const errEl = document.getElementById('err');
+  const elapsedEl = document.getElementById('elapsed');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+
+  const PLANNED_TOTAL = AGENDA.reduce((sum, a) => sum + (a.duration || 0), 0);
+  let startedAt = 0;
+  let curIdx = 0;
 
   function escapeHtml(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
   function render(idx) {
+    curIdx = idx;
     nowCount.textContent = (idx + 1) + ' / ' + AGENDA.length;
     const cur = AGENDA[idx] || {};
     nowName.textContent = cur.name || '-';
     nowMeta.textContent = cur.duration ? ('예상 ' + cur.duration + '분') : '';
     nowNote.textContent = cur.note || '';
     nowNote.style.display = cur.note ? 'block' : 'none';
+    prevBtn.disabled = idx <= 0;
+    nextBtn.disabled = idx >= AGENDA.length - 1;
 
     listEl.innerHTML = '';
     AGENDA.forEach((a, i) => {
@@ -1016,12 +1107,37 @@ __AGENDA_ARRAY__
     });
   }
 
+  function renderElapsed() {
+    if (!startedAt) { elapsedEl.textContent = ''; return; }
+    const mins = Math.max(0, Math.floor((Date.now() - startedAt) / 60000));
+    elapsedEl.innerHTML = '⏱ 경과 <b>' + mins + '분</b>' + (PLANNED_TOTAL ? ' / 예정 ' + PLANNED_TOTAL + '분' : '');
+  }
+  setInterval(renderElapsed, 1000);
+
+  async function sendCmd(type, btn) {
+    const other = btn === prevBtn ? nextBtn : prevBtn;
+    btn.disabled = true;
+    other.disabled = true;
+    try {
+      await fetch('/api/cue-cmd-set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type }),
+      });
+    } catch (e) {}
+    setTimeout(() => render(curIdx), 2000); // 2초 뒤 경계(처음/끝) 기준으로 버튼 상태 복원
+  }
+  prevBtn.addEventListener('click', () => sendCmd('prev', prevBtn));
+  nextBtn.addEventListener('click', () => sendCmd('next', nextBtn));
+
   async function poll() {
     try {
       const res = await fetch('/api/cue-state', { cache: 'no-store' });
       const data = await res.json();
       if (!data || data.ok === false) throw new Error((data && data.error) || '조회 실패');
       render(Math.max(0, Math.min(data.idx || 0, AGENDA.length - 1)));
+      startedAt = data.startedAt || 0;
+      renderElapsed();
       dot.className = 'dot';
       statusText.textContent = '실시간 연동 중';
       errEl.style.display = 'none';
