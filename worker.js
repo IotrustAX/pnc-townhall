@@ -302,7 +302,7 @@ async function handleUpload(request, env) {
   if (!indexContent.includes(hubPath)) {
     const linkLine =
       '    <li><a class="main-link" href="' + hubPath + '" target="_blank" rel="noopener">' + monthTitle + '</a>' +
-      '<a class="cue-link" href="' + cuePath + '">👀 큐시트</a></li>';
+      '<a class="cue-link" href="' + cuePath + '" target="_blank" rel="noopener">👀 큐시트</a></li>';
     newIndexContent = indexContent.replace('<ul>', '<ul>\n' + linkLine);
   }
   files.push({ path: 'index.html', content: newIndexContent });
