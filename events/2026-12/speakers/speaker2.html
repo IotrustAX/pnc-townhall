@@ -851,8 +851,8 @@ function go(i,opt={}){
   cur=i;paint();dirty=true;
   if(!remote&&chan)try{chan.postMessage({i})}catch(e){}
 }
-const next=()=>{if(t0===null)t0=Date.now();if(cur<BEATS.length-1)go(cur+1)};
-const prev=()=>{if(cur>0)go(cur-1)};
+const next=()=>{if(t0===null)t0=Date.now();if(cur<BEATS.length-1)go(cur+1);else{try{parent.postMessage({hubNav:'next'},'*')}catch(_){}}};
+const prev=()=>{if(cur>0)go(cur-1);else{try{parent.postMessage({hubNav:'prev'},'*')}catch(_){}}};
 const sceneJump=d=>{const s=BEATS[cur].scene,k=SCENES.indexOf(s)+d;if(SCENES[k])go(SCENES[k].first)};
 
 function loop(now){requestAnimationFrame(loop);

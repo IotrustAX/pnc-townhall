@@ -980,8 +980,8 @@ function show(){
   document.getElementById('notes').innerHTML=`<b>${cur+1} / ${slides.length}${s.dataset.no?' · 장 '+s.dataset.no:''}</b>`+(a?a.innerHTML:'');
   try{history.replaceState(null,'','#'+(cur+1)+'.'+step)}catch(_){}
 }
-function next(){if(step<maxStep(slides[cur]))step++;else if(cur<slides.length-1){cur++;step=0}show()}
-function prev(){if(step>0)step--;else if(cur>0){cur--;step=maxStep(slides[cur])}show()}
+function next(){if(step<maxStep(slides[cur]))step++;else if(cur<slides.length-1){cur++;step=0}else{try{parent.postMessage({hubNav:'next'},'*')}catch(_){}}show()}
+function prev(){if(step>0)step--;else if(cur>0){cur--;step=maxStep(slides[cur])}else{try{parent.postMessage({hubNav:'prev'},'*')}catch(_){}}show()}
 addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey) return;
   if(['ArrowDown','Enter','ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();next()}
