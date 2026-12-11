@@ -22,7 +22,13 @@
     background: #1b1e24; color: #fff; text-decoration: none; font-size: 17px; font-weight: 600;
   }
   li a:hover { background: #262b33; }
-  li a.main-link { flex: 1; min-width: 0; }
+  li a.main-link {
+    flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; border: 1px solid #2a2e37;
+  }
+  li a.main-link::after { content: '발표화면 ›'; flex-shrink: 0; font-size: 13px; font-weight: 600; color: #566; }
+  li a.main-link:hover { border-color: #2F7A7A; }
+  li a.main-link:hover::after { color: #7fd1c5; }
   li a.cue-link {
     flex: 0 0 auto; display: flex; align-items: center; font-size: 13px;
     background: #15211f; color: #7fd1c5; border: 1px solid #2F7A7A; white-space: nowrap;
